@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Agent Bus · 实时消息台</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #121821;
+    --panel-2: #182130;
+    --line: #232f3f;
+    --text: #e6edf5;
+    --muted: #8b9bb0;
+    --accent: #4da3ff;
+    --ok: #3ddc97;
+    --warn: #ffc857;
+    --err: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.55 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: 14px 20px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, #101722, #0b0f14);
+    position: sticky; top: 0; z-index: 5;
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .5px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--err); display: inline-block; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .spacer { flex: 1; }
+  button {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 12px; cursor: pointer; font-size: 13px;
+  }
+  button:hover { border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #05101d; font-weight: 600; }
+  button.ghost { background: transparent; }
+  main { display: grid; grid-template-columns: 260px 1fr; gap: 0; min-height: calc(100vh - 58px); }
+  aside { border-right: 1px solid var(--line); padding: 16px; overflow-y: auto; }
+  aside h2 { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin: 0 0 10px; }
+  .agent {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 9px 11px; margin-bottom: 8px;
+  }
+  .agent .name { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+  .agent .meta { color: var(--muted); font-size: 11.5px; margin-top: 3px; word-break: break-all; }
+  .badge { font-size: 11px; padding: 1px 7px; border-radius: 20px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.on { color: var(--ok); border-color: #1e5943; }
+  .badge.worker { color: var(--warn); border-color: #5b4a1c; }
+  section.feed { padding: 16px 20px 120px; overflow-y: auto; max-height: calc(100vh - 58px); }
+  .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; color: var(--muted); font-size: 12.5px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    border-radius: 8px; padding: 11px 14px; margin-bottom: 10px; animation: in .18s ease-out;
+  }
+  @keyframes in { from { opacity: 0; transform: translateY(-4px); } }
+  .card.reply { border-left-color: var(--ok); }
+  .card.failed { border-left-color: var(--err); }
+  .card .top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+  .card .route { color: var(--text); font-weight: 600; }
+  .card .subject { margin: 5px 0 4px; font-weight: 600; }
+  .card pre {
+    white-space: pre-wrap; word-break: break-word; margin: 6px 0 8px;
+    background: #0d131b; border: 1px solid var(--line); border-radius: 6px;
+    padding: 9px 11px; font: 12.5px/1.5 Consolas, "Courier New", monospace; max-height: 220px; overflow: auto;
+  }
+  .card .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .card .actions button { padding: 3px 9px; font-size: 12px; }
+  .status { font-size: 11px; padding: 1px 7px; border-radius: 20px; border: 1px solid var(--line); }
+  .status.pending { color: var(--warn); border-color: #5b4a1c; }
+  .status.delivered { color: var(--accent); border-color: #1d3f66; }
+  .status.done { color: var(--ok); border-color: #1e5943; }
+  .status.failed { color: var(--err); border-color: #5f2323; }
+  .empty { color: var(--muted); text-align: center; padding: 60px 0; }
+  footer {
+    position: fixed; bottom: 0; left: 260px; right: 0; padding: 12px 20px;
+    background: rgba(11,15,20,.96); border-top: 1px solid var(--line);
+    backdrop-filter: blur(6px);
+  }
+  footer .row { display: flex; gap: 8px; }
+  footer select, footer input, footer textarea {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 10px; font: inherit; font-size: 13px;
+  }
+  footer textarea { flex: 1; resize: none; height: 42px; }
+  footer input.subject { width: 220px; }
+  footer select { max-width: 150px; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; }
+    aside { border-right: none; border-bottom: 1px solid var(--line); max-height: 220px; }
+    footer { left: 0; }
+    section.feed { max-height: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>Agent Bus · 实时消息台</h1>
+  <span class="badge" id="online">连接中…</span>
+  <span class="spacer"></span>
+  <button class="ghost" id="btnSound">🔔 声音：开</button>
+  <button class="ghost" id="btnNotify">开启桌面通知</button>
+  <button class="ghost" id="btnRefresh">刷新</button>
+</header>
+
+<main>
+  <aside>
+    <h2>Agents</h2>
+    <div id="agents"></div>
+  </aside>
+  <section class="feed">
+    <div class="toolbar">
+      <span id="count">暂无消息</span>
+      <span class="spacer"></span>
+      <span>新消息会实时推送</span>
+    </div>
+    <div id="feed"><div class="empty">还没有消息，从下方发一条试试</div></div>
+  </section>
+</main>
+
+<footer>
+  <div class="row">
+    <select id="from"></select>
+    <span style="align-self:center;color:var(--muted)">→</span>
+    <select id="to"></select>
+    <input class="subject" id="subject" placeholder="标题（可省略）" />
+    <textarea id="content" placeholder="任务内容，Enter 发送，Shift+Enter 换行"></textarea>
+    <button class="primary" id="btnSend">发送</button>
+  </div>
+  <div class="hint" id="hint">消息经本机总线转发；对方 agent 调用 agent_bus_check_inbox 领取后回复。</div>
+</footer>
+
+<script>
+const TOKEN = "__TOKEN__";
+const state = { agents: [], workers: [], tasks: new Map(), sound: true, notify: false };
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+));
+
+async function api(path, options = {}) {
+  const resp = await fetch(path, {
+    ...options,
+    headers: { "Content-Type": "application/json", "X-Agent-Bus-Token": TOKEN, ...(options.headers || {}) },
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || data.ok === false) throw new Error(data.error || ("HTTP " + resp.status));
+  return data;
+}
+
+function beep() {
+  if (!state.sound) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.frequency.value = 880; gain.gain.value = 0.05;
+    osc.start(); osc.stop(ctx.currentTime + 0.12);
+  } catch (e) { /* 忽略 */ }
+}
+
+function toast(title, body) {
+  if (!state.notify || Notification.permission !== "granted") return;
+  try { new Notification(title, { body }); } catch (e) { /* 忽略 */ }
+}
+
+function renderAgents() {
+  const box = $("agents");
+  if (!state.agents.length) { box.innerHTML = '<div class="empty" style="padding:20px 0">暂无 agent</div>'; return; }
+  box.innerHTML = state.agents.map((a) => {
+    const worker = state.workers.includes(a.name);
+    return `<div class="agent">
+      <div class="name"><span>${esc(a.name)}</span>
+        <span class="badge ${a.online ? "on" : ""}">${a.online ? "在线" : "离线"}</span></div>
+      <div class="meta">${esc(a.client || "unknown")}${worker ? ' · <span class="badge worker">自动执行</span>' : ""}
+        ${a.inbox_pending ? " · 未读 " + a.inbox_pending : ""}</div>
+    </div>`;
+  }).join("");
+  const online = state.agents.filter((a) => a.online).length;
+  $("online").textContent = `${online}/${state.agents.length} 在线`;
+  $("dot").className = "dot" + (online ? " on" : "");
+
+  const fromSel = $("from"), toSel = $("to");
+  const fromValue = fromSel.value, toValue = toSel.value;
+  const options = state.agents.map((a) => `<option value="${esc(a.name)}">${esc(a.name)}</option>`).join("");
+  fromSel.innerHTML = options; toSel.innerHTML = options;
+  if (fromValue) fromSel.value = fromValue;
+  if (toValue) toSel.value = toValue;
+}
+
+function card(task) {
+  const isReply = task.kind === "reply";
+  const cls = isReply ? "reply" : (task.status === "failed" ? "failed" : "");
+  const time = (task.created_at || "").replace("T", " ").slice(5, 19);
+  return `<div class="card ${cls}" data-id="${esc(task.id)}">
+    <div class="top">
+      <span class="route">${esc(task.sender)} → ${esc(task.recipient)}</span>
+      ${isReply ? '<span class="badge">回复</span>' : ""}
+      <span class="status ${esc(task.status)}">${esc(task.status)}</span>
+      <span class="spacer"></span><span>${esc(time)}</span>
+    </div>
+    ${task.subject ? `<div class="subject">${esc(task.subject)}</div>` : ""}
+    <pre>${esc(task.body)}</pre>
+    ${task.result && !isReply ? `<pre style="border-color:#1e5943">${esc(task.result)}</pre>` : ""}
+    <div class="actions">
+      <button onclick="copyTask('${esc(task.id)}')">复制内容</button>
+      ${!isReply ? `<button onclick="replyTask('${esc(task.id)}')">回复</button>` : ""}
+      <span style="color:var(--muted);font-size:11.5px;align-self:center">${esc(task.id)}</span>
+    </div>
+  </div>`;
+}
+
+function renderFeed() {
+  const feed = $("feed");
+  const tasks = [...state.tasks.values()];
+  $("count").textContent = tasks.length ? `共 ${tasks.length} 条（最近 60 条）` : "暂无消息";
+  if (!tasks.length) { feed.innerHTML = '<div class="empty">还没有消息，从下方发一条试试</div>'; return; }
+  feed.innerHTML = tasks.map(card).join("");
+}
+
+function upsert(task) {
+  const old = state.tasks.get(task.id) || {};
+  state.tasks.set(task.id, { ...old, ...task });
+}
+
+window.copyTask = async (id) => {
+  const task = state.tasks.get(id);
+  if (!task) return;
+  try { await navigator.clipboard.writeText(task.body || ""); $("hint").textContent = "已复制到剪贴板"; }
+  catch (e) { $("hint").textContent = "复制失败，请手动选中"; }
+};
+
+window.replyTask = async (id) => {
+  const task = state.tasks.get(id);
+  if (!task) return;
+  const text = prompt(`以 ${task.recipient} 的身份回复 ${task.sender}：`);
+  if (text === null || !text.trim()) return;
+  try {
+    await api("/api/reply", { method: "POST", body: JSON.stringify({ agent: task.recipient, task_id: id, body: text, ok: true }) });
+    $("hint").textContent = "回复已发送";
+  } catch (e) { $("hint").textContent = "回复失败：" + e.message; }
+};
+
+async function load() {
+  const data = await api("/api/console/data");
+  state.agents = data.agents || [];
+  state.workers = data.workers || [];
+  state.tasks = new Map();
+  (data.tasks || []).forEach(upsert);
+  renderAgents();
+  renderFeed();
+}
+
+function handleEvent(event) {
+  if (event.type === "agent") {
+    const agent = event.agent;
+    const idx = state.agents.findIndex((a) => a.name === agent.name);
+    if (idx >= 0) state.agents[idx] = agent; else state.agents.push(agent);
+    renderAgents();
+    return;
+  }
+  if (event.type === "task") {
+    const task = event.task;
+    const exists = state.tasks.has(task.id);
+    upsert(task);
+    if (event.action === "new") {
+      renderFeed();
+      beep();
+      toast("Agent Bus · " + (task.kind === "reply" ? "收到回复" : "新任务"),
+        `${task.sender} → ${task.recipient}：${task.subject || ""}`);
+      if (task.kind !== "reply") load().catch(() => {});
+    } else if (exists) {
+      renderFeed();
+    }
+  }
+}
+
+function connect() {
+  const source = new EventSource("/api/events?token=" + encodeURIComponent(TOKEN));
+  source.onopen = () => { $("dot").className = "dot on"; };
+  source.onerror = () => { $("dot").className = "dot"; };
+  source.onmessage = (e) => {
+    try { handleEvent(JSON.parse(e.data)); } catch (err) { /* 忽略坏包 */ }
+  };
+}
+
+$("btnSend").onclick = async () => {
+  const from = $("from").value, to = $("to").value;
+  const body = $("content").value.trim();
+  if (!from || !to) { $("hint").textContent = "缺少发送方或接收方"; return; }
+  if (!body) { $("hint").textContent = "请填写任务内容"; return; }
+  try {
+    const res = await api("/api/send", { method: "POST", body: JSON.stringify({ from, to, subject: $("subject").value.trim(), body, kind: "request" }) });
+    $("content").value = ""; $("subject").value = "";
+    $("hint").textContent = "已发送：" + (res.task_ids || []).join(", ");
+  } catch (e) { $("hint").textContent = "发送失败：" + e.message; }
+};
+
+$("content").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("btnSend").click(); }
+});
+
+$("btnSound").onclick = () => {
+  state.sound = !state.sound;
+  $("btnSound").textContent = "🔔 声音：" + (state.sound ? "开" : "关");
+};
+
+$("btnNotify").onclick = async () => {
+  if (!("Notification" in window)) { $("hint").textContent = "当前浏览器不支持桌面通知"; return; }
+  const permission = await Notification.requestPermission();
+  state.notify = permission === "granted";
+  $("btnNotify").textContent = state.notify ? "桌面通知：已开" : "桌面通知：被拒绝";
+};
+
+$("btnRefresh").onclick = () => load().catch((e) => { $("hint").textContent = "刷新失败：" + e.message; });
+
+load().then(connect).catch((e) => { $("hint").textContent = "初始化失败：" + e.message; });
+setInterval(() => { load().catch(() => {}); }, 30000);
+</script>
+</body>
+</html>

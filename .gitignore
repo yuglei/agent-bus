@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# 运行时数据（不应入库）
+*.db
+*.db-wal
+*.db-shm
+*.log
+token
+workers.json
+port
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

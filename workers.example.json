@@ -1,0 +1,13 @@
+{
+  "_readme": "复制本文件为 %USERPROFILE%\\.agent_bus\\workers.json 后生效。每个 worker 会被注册成一个 agent，收到任务后由总线拉起子进程执行，stdout 自动作为回复。args 里写 {prompt} 会把任务正文拼进参数，否则从 stdin 传入。验证 CLI 用法后再把 auto 设为 true。",
+  "workers": [
+    {
+      "name": "demo-echo",
+      "command": "python",
+      "args": ["-c", "import sys; print('echo: ' + sys.stdin.read())"],
+      "cwd": "d:\\project\\ai_competition\\agent-bus",
+      "timeout": 30,
+      "auto": true
+    }
+  ]
+}
